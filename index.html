@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>People | Employee directory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#18263e;font:15px system-ui}
+header{background:#172741;color:white;padding:19px 6%;font-size:20px;font-weight:700}
+header span{color:#85e1be}main{max-width:1130px;margin:auto;padding:36px 5%}
+.top,.tools,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(25px,4vw,36px);letter-spacing:-1px;margin:0 auto 0 0}
+input,button,select{font:inherit;padding:11px 15px;border:1px solid #d9dfeb;border-radius:9px;background:white;color:inherit}
+button{cursor:pointer;font-weight:600}button:hover{filter:brightness(.94)}.primary{background:#2558cc;color:white;border:none}
+#stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:25px 0}
+article,.panel{background:white;border:1px solid #dfe4ed;border-radius:15px;overflow:hidden}
+article{padding:18px;color:#576780}strong{display:block;font-size:29px;color:#162d51}
+.tools{padding:17px}#search{flex:1;min-width:160px}.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}
+th,td{padding:15px;border-top:1px solid #ecedf3}th{background:#f8f9fc;font-size:13px;color:#536481}
+small{display:block;color:#63748a;margin-top:4px}td button{padding:6px 10px;font-size:13px;margin-right:5px}
+.danger,#error{color:#ae3045}em{font:13px system-ui;border-radius:20px;padding:5px 10px;background:#eef1f6}
+.active{background:#dcf6eb;color:#116349}.leave{background:#fff2d8;color:#895503}
+dialog{width:min(440px,94vw);border:none;border-radius:18px;padding:24px;color:inherit}
+dialog::backdrop{background:#10213c77}label{display:block;margin:12px 0;font-weight:600}
+label input,label select{display:block;width:100%;margin-top:5px;font-weight:400}footer{justify-content:end}h2{margin-top:0}
+@media(max-width:600px){article{padding:10px;font-size:13px}#stats{gap:6px}.tools>*{width:100%}main{padding-top:20px}}
+</style>
+<header><span>●</span> People</header>
+<main>
+<div class="top"><h1>Employee directory</h1><button class="primary" id="add">+ Add employee</button></div>
+<div id="stats"></div>
+<div class="panel"><div class="tools">
+<input type="search" id="search" aria-label="Search employees" placeholder="Search by name, email or role">
+<select id="dept" aria-label="Department"></select>
+<select id="status" aria-label="Filter status"><option value="">All statuses</option><option>Active</option><option>On leave</option><option>Inactive</option></select>
+</div>
+<div class="scroll"><table><thead><tr><th>Employee</th><th>Department</th><th>Job title</th><th>Status</th><th>Actions</th></tr></thead><tbody></tbody></table></div></div>
+<p id="feedback" role="status"></p>
+</main>
+<dialog><form><h2></h2>
+<label>Full name<input name="name" required maxlength="100"></label>
+<label>Work email<input name="email" type="email" required maxlength="100"></label>
+<label>Department<input name="department" required maxlength="100"></label>
+<label>Job title<input name="role" required maxlength="100"></label>
+<label>Employment status<select name="status"><option>Active</option><option>On leave</option><option>Inactive</option></select></label>
+<p id="error" role="alert"></p>
+<footer><button type="button" id="cancel">Cancel</button><button class="primary">Save employee</button></footer>
+</form></dialog>
+<script>
+const $=s=>document.querySelector(s), form=$('form'), modal=$('dialog'), api='/api/employees';
+let people=[], editing='';
+function append(parent,tag,text,cls=''){
+  const el=document.createElement(tag);
+  el.textContent=text; el.className=cls; parent.append(el); return el;
+}
+function render(){
+  const body=$('tbody'), query=$('#search').value.toLowerCase().trim();
+  body.replaceChildren();
+  const matches=people.filter(p=>
+    [p.name,p.email,p.role,p.department].join(' ').toLowerCase().includes(query)
+    && (!$('#dept').value||p.department===$('#dept').value)
+    && (!$('#status').value||p.status===$('#status').value));
+  for(const p of matches){
+    const tr=body.insertRow(), name=tr.insertCell();
+    append(name,'b',p.name); append(name,'small',p.email);
+    tr.insertCell().textContent=p.department;
+    tr.insertCell().textContent=p.role;
+    append(tr.insertCell(),'em',p.status,p.status==='Active'?'active':p.status==='On leave'?'leave':'');
+    const actions=tr.insertCell();
+    append(actions,'button','Edit').onclick=()=>openEditor(p);
+    append(actions,'button','Delete','danger').onclick=()=>{
+      if(confirm('Delete '+p.name+' from the directory?')) change('DELETE',p.id);
+    };
+  }
+  if(!matches.length){
+    const cell=body.insertRow().insertCell();cell.colSpan=5;
+    cell.textContent=people.length?'No matches. Try clearing your filters.':'No employees yet. Add your first employee.';
+  }
+}
+async function load(){
+  try{
+    const response=await fetch(api);
+    if(!response.ok) throw Error();
+    people=await response.json();
+    const dept=$('#dept'), current=dept.value;
+    dept.replaceChildren(new Option('All departments',''));
+    for(const d of [...new Set(people.map(p=>p.department))].sort()) dept.add(new Option(d,d));
+    dept.value=current; if(dept.selectedIndex<0) dept.selectedIndex=0;
+    const stats=$('#stats');stats.replaceChildren();
+    for(const title of ['All employees','Active','On leave']){
+      append(append(stats,'article',title),'strong',people.filter(p=>title==='All employees'||p.status===title).length);
+    }
+    render();
+  }catch{$('#feedback').textContent='Cannot load employees. Check the Java server and refresh.'}
+}
+function openEditor(p){
+  form.reset(); editing=p?.id||'';
+  if(p) for(const key of ['name','email','department','role','status']) form.elements[key].value=p[key];
+  $('h2').textContent=p?'Edit employee':'Add employee';
+  $('#error').textContent='';modal.showModal();
+}
+async function change(method,id,body){
+  const save=$('footer .primary');save.disabled=true;
+  try{
+    const res=await fetch(api+(id?'/'+id:''),{method,headers:{'X-Directory':'1'},body});
+    if(!res.ok) throw Error(await res.text());
+    modal.close(); $('#feedback').textContent=method==='DELETE'?'Employee deleted.':'Employee saved.';
+    if(method==='POST') for(const key of ['#search','#dept','#status']) $(key).value='';
+    await load();
+  }catch(e){$(modal.open?'#error':'#feedback').textContent=e.message}
+  finally{save.disabled=false}
+}
+form.onsubmit=e=>{e.preventDefault();change(editing?'PUT':'POST',editing,new URLSearchParams(new FormData(form)))};
+$('#add').onclick=()=>openEditor();$('#cancel').onclick=()=>modal.close();
+for(const key of ['#search','#dept','#status']) $(key).oninput=render;
+load();
+</script></html>
